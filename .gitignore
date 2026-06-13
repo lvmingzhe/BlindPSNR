@@ -1,0 +1,26 @@
+# Data and checkpoints
+data/
+checkpoints/*.pth
+!checkpoints/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.eggs/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs and results
+logs/
+results/
+*.log
+wandb/
