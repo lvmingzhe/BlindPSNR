@@ -16,6 +16,11 @@ Low-light image enhancement methods expose tunable parameters whose optimal sett
 
 ## Architecture
 
+<p align="center">
+  <img src="images/framework.png" width="95%">
+</p>
+<p align="center"><b>Overview of BlindPSNR.</b> <i>Top</i> (blue, dashed, training only): an analytic full-reference module computes the global log-MSE target <i>s</i> from enhanced / ground-truth pairs. <i>Bottom</i> (green, solid, deployed): the no-reference scoring network processes the enhanced candidate <i>E</i> and the low-light input <i>L</i> through a shared ConvNeXt backbone, windowed cross-attention and an FPN decoder; the predicted PSNR is derived from the global score head. The two parts are linked during training by <i>L</i><sub>reg</sub> + <i>L</i><sub>gdist</sub>; at inference only the bottom network is needed.</p>
+
 - **Analytic teacher** (training only): the global log-MSE fidelity target is computed analytically from paired (enhanced, ground-truth) data; no learnable teacher network
 - **NR student** (deployed): shared ConvNeXt-Tiny backbone over the enhanced candidate and the low-light input, windowed cross-attention fusion, FPN decoder, and a global score head from which the predicted PSNR is derived
 - **Training objective**: two terms, `L = L_reg + 0.5 * L_gdist` (heteroscedastic PSNR regression plus global-distribution supervision)
