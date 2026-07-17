@@ -1,23 +1,24 @@
 # BlindPSNR
 
-Official implementation of **"BlindPSNR: A No-Reference Fidelity Predictor for Low-Light Enhancement Candidate Selection"** (IEEE Signal Processing Letters, 2026).
+Official implementation of **"BlindPSNR: A No-Reference Fidelity Predictor for Low-Light Image Enhancement"** (under review at IEEE Signal Processing Letters, 2026).
 
 ## Overview
 
 Low-light image enhancement methods expose tunable parameters whose optimal settings vary per scene. BlindPSNR is a no-reference network that predicts PSNR without ground-truth references, enabling automatic candidate selection at deployment time.
 
-**Key results on held-out test set:**
+**Key results on the held-out test set** (57 candidate groups). All seven NR-IQA baselines (NIQE, BRISQUE, PIQE, MUSIQ, MANIQA, HyperIQA, TOPIQ) achieve 0% top-1 selection accuracy:
 
-| Method | SRCC | Top-1 | Regret (dB) |
-|--------|------|-------|-------------|
-| MUSIQ (best baseline) | 0.436 | 0.0% | 5.88 |
-| **BlindPSNR (ours)** | **0.900** | **87.7%** | **0.034** |
+| Method | SRCC | Top-1 | Top-5 | Regret (dB) |
+|--------|------|-------|-------|-------------|
+| MUSIQ (best NR-IQA baseline) | 0.44 | 0% | 0% | 5.9 |
+| Scalar regression | 0.923 | 54.4% | 71.9% | 1.62 |
+| **BlindPSNR (ours)** | **0.960** | **89.5%** | **100%** | **0.026** |
 
 ## Architecture
 
-- **Analytic teacher**: Dense log-MSE error maps computed from paired (enhanced, GT) data
-- **NR student**: Dual-input ConvNeXt-Tiny with windowed cross-attention fusing the enhanced candidate and low-light input
-- **Training objective**: Seven-term loss (heteroscedastic regression + global/dense error supervision + consistency + pairwise ranking + top-k contrastive)
+- **Analytic teacher** (training only): the global log-MSE fidelity target is computed analytically from paired (enhanced, ground-truth) data; no learnable teacher network
+- **NR student** (deployed): shared ConvNeXt-Tiny backbone over the enhanced candidate and the low-light input, windowed cross-attention fusion, FPN decoder, and a global score head from which the predicted PSNR is derived
+- **Training objective**: two terms, `L = L_reg + 0.5 * L_gdist` (heteroscedastic PSNR regression plus global-distribution supervision)
 
 ## Installation
 
@@ -32,6 +33,8 @@ Download the pretrained checkpoint from [Releases](https://github.com/lvmingzhe/
 ```
 checkpoints/best_student.pth
 ```
+
+This checkpoint is the paper's full model (seed 42). Its complete training configuration is snapshotted in `configs/paper_full_seed42.json`.
 
 ## Quick Start
 
@@ -71,6 +74,8 @@ python scripts/train_student.py \
     --epochs 30
 ```
 
+The exact hyperparameters used for the paper's full model are recorded in `configs/paper_full_seed42.json` (ConvNeXt-Tiny, AdamW, cosine LR 3e-4 with 3-epoch warmup, batch 16, 384x384 crops, 30 epochs, seed 42).
+
 ## Data Format
 
 The data manifest is a JSON list where each entry describes a triplet:
@@ -99,7 +104,7 @@ The data manifest is a JSON list where each entry describes a triplet:
 BlindPSNR/
 ├── src/
 │   ├── model.py              # DLESModel with windowed cross-attention
-│   ├── losses.py             # Seven-term training objective
+│   ├── losses.py             # Training objective (L_reg + L_gdist)
 │   ├── dataset.py            # Dataset and scene-group sampler
 │   └── analytic_teacher.py   # Exact FR teacher (no learnable parameters)
 ├── scripts/
@@ -107,6 +112,8 @@ BlindPSNR/
 │   ├── evaluate.py           # Evaluation with PLCC/SRCC/Top-k/Regret
 │   ├── train_student.py      # Training script
 │   └── eval_baselines.py     # NR-IQA baseline evaluation
+├── configs/
+│   └── paper_full_seed42.json  # Exact config of the paper's full model
 ├── checkpoints/              # Model weights
 ├── requirements.txt
 └── LICENSE
@@ -116,9 +123,9 @@ BlindPSNR/
 
 ```bibtex
 @article{lyu2026blindpsnr,
-  title   = {{BlindPSNR}: A No-Reference Fidelity Predictor for Low-Light Enhancement Candidate Selection},
+  title   = {{BlindPSNR}: A No-Reference Fidelity Predictor for Low-Light Image Enhancement},
   author  = {Lyu, Mingzhe and Cui, Jinqiang and Zhang, Hong},
-  journal = {IEEE Signal Processing Letters},
+  journal = {IEEE Signal Processing Letters (under review)},
   year    = {2026}
 }
 ```

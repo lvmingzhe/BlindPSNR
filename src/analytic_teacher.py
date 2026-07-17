@@ -1,7 +1,12 @@
 """Analytic full-reference teacher grounded in the exact PSNR definition.
 
-Computes dense log-MSE error maps and global log-MSE scores analytically
-from paired (enhanced, ground-truth) data. No learnable parameters.
+This teacher is intended as a first-step debugging baseline / supervisor:
+- Global score is computed analytically from full-image MSE, so it matches GT PSNR
+- Dense map is computed analytically from local pooled MSE
+- Ranking score is the exact PSNR itself
+
+It removes unnecessary regression noise from the FR teacher and lets the
+student focus on learning the NR mapping.
 """
 
 from __future__ import annotations
@@ -20,11 +25,11 @@ class AnalyticTeacher(nn.Module):
         gt:       [B, 3, H, W] in [0, 1]
 
     Outputs:
-        dense_map: local log-MSE map at 1/pool_size resolution
+        dense_map: local log-MSE map at 1 / pool_size resolution
         log_mse:   exact global log-MSE
-        confidence: zeros (placeholder)
+        confidence: zeros
         ranking:   exact PSNR
-        features:  empty list (placeholder)
+        features:  empty placeholder for API compatibility
     """
 
     PSNR_SCALE = -10.0 / math.log(10.0)  # -4.34294...
