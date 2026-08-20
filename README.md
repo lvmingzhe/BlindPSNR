@@ -75,15 +75,15 @@ The `data/splits/` directory contains the exact train/val/test manifests used in
 
 | File | Description | Entries |
 |------|-------------|---------|
-| `train_v11.json` | Training set (4 data families, 5 enhancement methods) | 145,788 |
-| `val_v11_unified.json` | Validation set (stratified 5% sample) | 2,799 |
+| `train.json` | Training set (4 data families, 5 enhancement methods) | 145,788 |
+| `val.json` | Validation set (stratified 5% sample) | 2,799 |
 | `test_heldout.json` | Held-out test (RealX3D, 57 groups) | 13,281 |
 | `test_bluehawaii.json` | Blue Hawaii cross-domain test | ~3,400 |
 | `lol_test.json` | LOL-v1 test | ~500 |
 | `lolv2_real_test.json` | LOL-v2 Real test (split-unseen) | ~3,400 |
 | `lolv2_syn_test.json` | LOL-v2 Synthetic test | ~3,500 |
-| `test_v11_lsrw_unseen.json` | LSRW (domain-unseen) | ~1,750 |
-| `test_v11_mip360_unseen.json` | mip-NeRF-360 (scene-unseen) | ~1,440 |
+| `test_lsrw.json` | LSRW (domain-unseen) | ~1,750 |
+| `test_mip360.json` | mip-NeRF-360 (scene-unseen) | ~1,440 |
 
 Each manifest entry contains image paths and precomputed log-MSE/PSNR targets. **You must update the paths** in the manifest to match your local directory structure (the paths reference the original dataset locations).
 
@@ -121,8 +121,8 @@ python scripts/evaluate.py \
 
 ```bash
 python scripts/train_student.py \
-    --train_manifest data/splits/train_v11.json \
-    --val_manifest data/splits/val_v11_unified.json \
+    --train_manifest data/splits/train.json \
+    --val_manifest data/splits/val.json \
     --output_dir checkpoints/student \
     --epochs 30
 ```
@@ -131,8 +131,8 @@ python scripts/train_student.py \
 
 ```bash
 python scripts/train_student.py \
-    --train_manifest data/splits/train_v11.json \
-    --val_manifest data/splits/val_v11_unified.json \
+    --train_manifest data/splits/train.json \
+    --val_manifest data/splits/val.json \
     --output_dir checkpoints/early_concat \
     --fusion_mode early_concat \
     --epochs 30

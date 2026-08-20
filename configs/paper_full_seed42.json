@@ -1,6 +1,6 @@
 {
-  "train_manifest": "data/splits/train_v11.json",
-  "val_manifest": "data/splits/val_v11_unified.json",
+  "train_manifest": "data/splits/train.json",
+  "val_manifest": "data/splits/val.json",
   "teacher_ckpt": "",
   "init_ckpt": "",
   "output_dir": "checkpoints/paper_model",
