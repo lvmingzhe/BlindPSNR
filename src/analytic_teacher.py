@@ -35,7 +35,7 @@ class AnalyticTeacher(nn.Module):
     PSNR_SCALE = -10.0 / math.log(10.0)  # -4.34294...
 
     def __init__(self, pool_size: int = 8, border_crop: int = 8,
-                 dense_eps: float = 1e-6, global_eps: float = 1e-10,
+                 dense_eps: float = 1e-6, global_eps: float = 1e-6,
                  smooth_kernel_size: int = 3, smooth_sigma: float = 1.0):
         super().__init__()
         self.pool_size = pool_size

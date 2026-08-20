@@ -1,7 +1,9 @@
-# Data and checkpoints
-data/
+# Checkpoints (large binary files)
 checkpoints/*.pth
 !checkpoints/.gitkeep
+
+# Generated images (not tracked, regenerate with scripts/)
+data/generated/
 
 # Python
 __pycache__/
@@ -10,6 +12,9 @@ __pycache__/
 *.eggs/
 dist/
 build/
+
+# Linter cache
+.ruff_cache/
 
 # IDE
 .vscode/

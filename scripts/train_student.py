@@ -338,6 +338,9 @@ def main():
     parser.add_argument('--balance_methods', action='store_true')
     parser.add_argument('--balance_domains', action='store_true',
                         help='Interleave scene groups from different manifest domains.')
+    parser.add_argument('--domain_weights', type=str, default='',
+                        help='Weighted domain sampling, e.g. "lomo:25,lol:45,lsrw:25,mip360:5". '
+                             'Requires --balance_domains.')
     parser.add_argument('--rank_cross_method_boost', type=float, default=1.5)
     parser.add_argument('--rank_gap_weight', type=float, default=0.25)
     parser.add_argument('--w_listwise', type=float, default=0.0)
@@ -400,6 +403,9 @@ def main():
                         help='Composite selection weight for extra val neg_regret.')
     parser.add_argument('--no_lowlight_input', action='store_true',
                         help='Ablation: replace low-light input with enhanced (removes side info).')
+    parser.add_argument('--fusion_mode', type=str, default='cross_attn',
+                        choices=['cross_attn', 'early_concat', 'feat_diff',
+                                 'feat_concat', 'siamese_pool', 'single'])
     parser.set_defaults(use_teacher_distill=True)
     args = parser.parse_args()
 
@@ -427,12 +433,20 @@ def main():
     )
 
     # Use scene-group sampler for training
+    domain_weights = None
+    if args.domain_weights:
+        domain_weights = {}
+        for pair in args.domain_weights.split(','):
+            k, v = pair.split(':')
+            domain_weights[k.strip()] = float(v.strip())
+        print(f"Domain weights: {domain_weights}")
     train_sampler = SceneGroupSampler(
         train_dataset,
         scenes_per_batch=args.scenes_per_batch,
         candidates_per_scene=args.candidates_per_scene,
         balance_methods=args.balance_methods,
-        balance_domains=args.balance_domains
+        balance_domains=args.balance_domains,
+        domain_weights=domain_weights
     )
     train_loader = DataLoader(
         train_dataset, batch_sampler=train_sampler,
@@ -467,6 +481,7 @@ def main():
         use_error_aware_pool=args.use_error_aware_pool,
         use_diff_branch=args.use_diff_branch,
         use_input_norm=args.use_input_norm,
+        fusion_mode=args.fusion_mode,
     ).to(device)
     if args.init_ckpt:
         state = torch.load(args.init_ckpt, map_location=device, weights_only=False)

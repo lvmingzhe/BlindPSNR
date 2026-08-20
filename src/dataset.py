@@ -203,7 +203,7 @@ class NRPSNRDataset(Dataset):
         d = torch.log(e_pooled + 1e-6)
         return d  # [1, H/8, W/8]
 
-    def _compute_global_targets(self, enhanced, gt, border_crop=8, eps=1e-10):
+    def _compute_global_targets(self, enhanced, gt, border_crop=8, eps=1e-6):
         """Compute crop-aligned global log-MSE / PSNR for training supervision."""
         if (border_crop > 0 and enhanced.shape[1] > 2 * border_crop and
                 enhanced.shape[2] > 2 * border_crop):
@@ -354,13 +354,15 @@ class SceneGroupSampler(torch.utils.data.Sampler):
     """
 
     def __init__(self, dataset, scenes_per_batch=8, candidates_per_scene=4,
-                 balance_methods=False, balance_domains=False):
+                 balance_methods=False, balance_domains=False,
+                 domain_weights=None):
         self.dataset = dataset
         self.scenes_per_batch = scenes_per_batch
         self.candidates_per_scene = candidates_per_scene
         self.batch_size = scenes_per_batch * candidates_per_scene
         self.balance_methods = balance_methods
         self.balance_domains = balance_domains
+        self.domain_weights = domain_weights
 
         self.scene_keys = list(dataset.scene_groups.keys())
         self.domain_scene_keys = {}
@@ -440,15 +442,32 @@ class SceneGroupSampler(torch.utils.data.Sampler):
 
     def __iter__(self):
         if self.balance_domains and len(self.domain_scene_keys) > 1:
-            pools = {domain: list(keys) for domain, keys in self.domain_scene_keys.items()}
+            pools = {d: list(keys) for d, keys in self.domain_scene_keys.items()}
             for keys in pools.values():
                 random.shuffle(keys)
-            scene_keys = []
-            while any(pools.values()):
-                active_domains = [domain for domain, keys in pools.items() if keys]
-                random.shuffle(active_domains)
-                for domain in active_domains:
-                    scene_keys.append(pools[domain].pop())
+            if self.domain_weights:
+                # Weighted domain sampling: draw domains proportional to weights
+                domains = list(pools.keys())
+                weights = [self.domain_weights.get(d, 1.0) for d in domains]
+                total_w = sum(weights)
+                weights = [w / total_w for w in weights]
+                total_groups = sum(len(v) for v in pools.values())
+                scene_keys = []
+                for _ in range(total_groups):
+                    active = [(d, w) for d, w in zip(domains, weights) if pools[d]]
+                    if not active:
+                        break
+                    ad, aw = zip(*active)
+                    aw_norm = [w / sum(aw) for w in aw]
+                    chosen = random.choices(ad, weights=aw_norm, k=1)[0]
+                    scene_keys.append(pools[chosen].pop())
+            else:
+                scene_keys = []
+                while any(pools.values()):
+                    active_domains = [d for d, keys in pools.items() if keys]
+                    random.shuffle(active_domains)
+                    for domain in active_domains:
+                        scene_keys.append(pools[domain].pop())
         else:
             scene_keys = list(self.scene_keys)
             random.shuffle(scene_keys)

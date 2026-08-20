@@ -1,9 +1,9 @@
 {
-  "train_manifest": "data/generated/splits_v2/train_v11.json",
-  "val_manifest": "data/generated/splits_v2/val_v11_unified.json",
+  "train_manifest": "data/splits/train_v11.json",
+  "val_manifest": "data/splits/val_v11_unified.json",
   "teacher_ckpt": "",
   "init_ckpt": "",
-  "output_dir": "experiments/v21_positive_ablation/clean_ablation/wo_rank",
+  "output_dir": "checkpoints/paper_model",
   "resume_ckpt": "",
   "auto_resume": true,
   "teacher_mode": "analytic",

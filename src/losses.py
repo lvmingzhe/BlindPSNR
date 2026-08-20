@@ -112,14 +112,9 @@ class StudentLoss(nn.Module):
         losses = {}
 
         dense_pred = pred['dense_map']
-        dense_gt = target['dense_target']
-        if dense_pred.shape != dense_gt.shape:
-            dense_gt = F.interpolate(dense_gt, size=dense_pred.shape[2:],
-                                     mode='bilinear', align_corners=False)
+        has_dense = dense_pred is not None
 
-        # L_reg: global log-MSE regression.  The legacy heteroscedastic mode is
-        # kept as default for checkpoint compatibility; v16 uses smooth_l1.
-        v = pred['confidence']  # log-variance
+        v = pred['confidence']
         s = pred['log_mse']
         s_gt = target['log_mse']
         if self.reg_loss_type == 'smooth_l1':
@@ -132,8 +127,6 @@ class StudentLoss(nn.Module):
             raise ValueError(f'Unsupported reg_loss_type: {self.reg_loss_type}')
         losses['reg'] = loss_reg
 
-        # Optional confidence calibration.  This prevents the confidence head
-        # from becoming the primary way to reduce heteroscedastic loss.
         if self.w_conf > 0:
             err_var = (s - s_gt).detach().pow(2).clamp_min(1e-6)
             target_log_var = torch.log(err_var).clamp(-6.0, 2.0)
@@ -142,30 +135,33 @@ class StudentLoss(nn.Module):
             loss_conf = torch.tensor(0.0, device=s.device)
         losses['conf'] = loss_conf
 
-        # L_dgt: dense GT supervision
-        loss_dgt = F.smooth_l1_loss(dense_pred, dense_gt)
+        if has_dense:
+            dense_gt = target['dense_target']
+            if dense_pred.shape != dense_gt.shape:
+                dense_gt = F.interpolate(dense_gt, size=dense_pred.shape[2:],
+                                         mode='bilinear', align_corners=False)
+            loss_dgt = F.smooth_l1_loss(dense_pred, dense_gt)
+            dense_global = torch.log(torch.exp(dense_pred).mean(dim=(1, 2, 3)) + 1e-8)
+            loss_cons = torch.abs(s - dense_global).mean()
+            loss_dense_global = F.smooth_l1_loss(dense_global, s_gt)
+        else:
+            loss_dgt = torch.tensor(0.0, device=s.device)
+            loss_cons = torch.tensor(0.0, device=s.device)
+            loss_dense_global = torch.tensor(0.0, device=s.device)
         losses['dgt'] = loss_dgt
-
-        # L_cons: consistency
-        dense_global = torch.log(torch.exp(dense_pred).mean(dim=(1, 2, 3)) + 1e-8)
-        loss_cons = torch.abs(s - dense_global).mean()
         losses['cons'] = loss_cons
-
-        # L_dense_global: make the dense map's log-mean-exp match the same
-        # crop-level target as the scalar head.  This turns dense supervision
-        # into support for the final PSNR score instead of a competing task.
-        loss_dense_global = F.smooth_l1_loss(dense_global, s_gt)
         losses['dense_global'] = loss_dense_global
 
-        # Teacher distillation losses
         if teacher_pred is not None:
-            teacher_dense = teacher_pred['dense_map'].detach()
-            if dense_pred.shape != teacher_dense.shape:
-                teacher_dense = F.interpolate(teacher_dense,
-                    size=dense_pred.shape[2:], mode='bilinear', align_corners=False)
-
             loss_gdist = F.smooth_l1_loss(s, teacher_pred['log_mse'].detach())
-            loss_ddist = F.smooth_l1_loss(dense_pred, teacher_dense)
+            if has_dense and teacher_pred['dense_map'] is not None:
+                teacher_dense = teacher_pred['dense_map'].detach()
+                if dense_pred.shape != teacher_dense.shape:
+                    teacher_dense = F.interpolate(teacher_dense,
+                        size=dense_pred.shape[2:], mode='bilinear', align_corners=False)
+                loss_ddist = F.smooth_l1_loss(dense_pred, teacher_dense)
+            else:
+                loss_ddist = torch.tensor(0.0, device=s.device)
             losses['gdist'] = loss_gdist
             losses['ddist'] = loss_ddist
         else:

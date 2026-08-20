@@ -343,11 +343,19 @@ class DLESModel(nn.Module):
         '/snapshots/main/model.safetensors'
     )
 
+    VALID_FUSION_MODES = (
+        'cross_attn', 'early_concat', 'feat_diff', 'feat_concat',
+        'siamese_pool', 'single',
+    )
+
     def __init__(self, is_teacher=False, pretrained=True, use_nr_quality_features=False,
                  use_error_aware_pool=False, use_diff_branch=False,
-                 use_input_norm=False):
+                 use_input_norm=False, fusion_mode='cross_attn'):
         super().__init__()
+        if fusion_mode not in self.VALID_FUSION_MODES:
+            raise ValueError(f"fusion_mode must be one of {self.VALID_FUSION_MODES}")
         self.is_teacher = is_teacher
+        self.fusion_mode = fusion_mode
         self.use_nr_quality_features = use_nr_quality_features and not is_teacher
         self.use_error_aware_pool = use_error_aware_pool and not is_teacher
         self.use_diff_branch = use_diff_branch and not is_teacher
@@ -391,29 +399,68 @@ class DLESModel(nn.Module):
         # ConvNeXt-Tiny stages: [96, 192, 384, 768]
         stage_dims = [96, 192, 384, 768]
 
-        # Cross-attention at stages 1, 2, 3 (skip stage 0 for speed)
-        self.cross_attn_1 = WindowedCrossAttention(stage_dims[1], num_heads=4, window_size=8)
-        self.cross_attn_2 = WindowedCrossAttention(stage_dims[2], num_heads=8, window_size=4)
-        self.cross_attn_3 = WindowedCrossAttention(stage_dims[3], num_heads=8, window_size=2)
+        # early_concat: widen stem from 3→6 channels, duplicate pretrained weights
+        if fusion_mode == 'early_concat':
+            old_stem_conv = self.backbone.stem_0
+            new_stem = nn.Conv2d(6, 96, kernel_size=old_stem_conv.kernel_size,
+                                 stride=old_stem_conv.stride, padding=old_stem_conv.padding)
+            with torch.no_grad():
+                new_stem.weight[:, :3] = old_stem_conv.weight
+                new_stem.weight[:, 3:] = old_stem_conv.weight
+                if old_stem_conv.bias is not None:
+                    new_stem.bias.copy_(old_stem_conv.bias)
+            self.backbone.stem_0 = new_stem
 
-        # FPN decoder (stages 1, 2, 3 → all at 128 channels)
-        self.fpn = FPNDecoder(
-            in_channels_list=[stage_dims[1], stage_dims[2], stage_dims[3]],
-            out_channels=128,
-        )
+        # Cross-attention at stages 1, 2, 3 (only for cross_attn mode)
+        if fusion_mode == 'cross_attn':
+            self.cross_attn_1 = WindowedCrossAttention(stage_dims[1], num_heads=4, window_size=8)
+            self.cross_attn_2 = WindowedCrossAttention(stage_dims[2], num_heads=8, window_size=4)
+            self.cross_attn_3 = WindowedCrossAttention(stage_dims[3], num_heads=8, window_size=2)
 
-        # Dense error map head
-        self.dense_head = DenseErrorHead(128)
+        # feat_concat: 1x1 conv to project 2C→C at each scale
+        if fusion_mode == 'feat_concat':
+            self.feat_proj_1 = nn.Conv2d(stage_dims[1] * 2, stage_dims[1], 1)
+            self.feat_proj_2 = nn.Conv2d(stage_dims[2] * 2, stage_dims[2], 1)
+            self.feat_proj_3 = nn.Conv2d(stage_dims[3] * 2, stage_dims[3], 1)
 
-        # Global pooling: error-aware or simple GAP
+        # siamese_pool: MLP head instead of FPN
+        if fusion_mode == 'siamese_pool':
+            pool_dim = stage_dims[3] * 4  # [g^E; g^L; |g^E-g^L|; g^E*g^L]
+            self.siamese_mlp = nn.Sequential(
+                nn.Linear(pool_dim, 256),
+                nn.GELU(),
+                nn.Linear(256, 256),
+                nn.GELU(),
+            )
+
+        # FPN + dense head for all spatial fusion modes
+        use_fpn = fusion_mode in ('cross_attn', 'early_concat', 'feat_diff',
+                                   'feat_concat', 'single')
+        if use_fpn:
+            self.fpn = FPNDecoder(
+                in_channels_list=[stage_dims[1], stage_dims[2], stage_dims[3]],
+                out_channels=128,
+            )
+        else:
+            self.fpn = None
+
+        # Dense error map head (not used in siamese_pool)
+        if use_fpn:
+            self.dense_head = DenseErrorHead(128)
+        else:
+            self.dense_head = None
+
+        # Global pooling
         global_feat_dim = 0
-        if self.use_error_aware_pool:
+        if fusion_mode == 'siamese_pool':
+            global_feat_dim += 256  # from siamese_mlp
+        elif self.use_error_aware_pool:
             self.eap_p1 = ErrorAwarePool(128, 1)
             self.eap_p3 = ErrorAwarePool(128, 1)
             self.gem_pool = None
             global_feat_dim += 256
         else:
-            self.gem_pool = nn.AdaptiveAvgPool2d(1)  # simplified GeM
+            self.gem_pool = nn.AdaptiveAvgPool2d(1)
             global_feat_dim += 256
 
         # Difference branch: lightweight encoder on |enhanced - low|
@@ -455,41 +502,81 @@ class DLESModel(nn.Module):
         # feats: list of [B, C_i, H_i, W_i] for stages 0-3
         return feats
 
+    def _fpn_pool(self, fpn_outs, dense_map):
+        """Standard FPN pooling path shared by spatial fusion modes."""
+        if self.use_error_aware_pool:
+            g1 = self.eap_p1(fpn_outs[0], dense_map)
+            g3 = self.eap_p3(fpn_outs[2], dense_map)
+        else:
+            g1 = self.gem_pool(fpn_outs[0]).flatten(1)
+            g3 = self.gem_pool(fpn_outs[2]).flatten(1)
+        return torch.cat([g1, g3], dim=1)
+
     def forward(self, input_a, input_b):
         """
         For teacher: input_a=enhanced, input_b=gt
         For student: input_a=enhanced, input_b=low_light
         """
-        # Extract features from both inputs
-        feats_a = self._extract_features(input_a)
-        feats_b = self._extract_features(input_b)
+        mode = self.fusion_mode
+        dense_map = None
+        fpn_outs = None
 
-        # Cross-attention fusion at stages 1, 2, 3
-        # Query from input_a (enhanced), KV from input_b (gt or low-light)
-        fused_1 = self.cross_attn_1(feats_a[1], feats_b[1])
-        fused_2 = self.cross_attn_2(feats_a[2], feats_b[2])
-        fused_3 = self.cross_attn_3(feats_a[3], feats_b[3])
+        if mode == 'cross_attn':
+            feats_a = self._extract_features(input_a)
+            feats_b = self._extract_features(input_b)
+            fused_1 = self.cross_attn_1(feats_a[1], feats_b[1])
+            fused_2 = self.cross_attn_2(feats_a[2], feats_b[2])
+            fused_3 = self.cross_attn_3(feats_a[3], feats_b[3])
+            fpn_outs = self.fpn([fused_1, fused_2, fused_3])
+            dense_map = self.dense_head(fpn_outs[0])
+            global_feat = self._fpn_pool(fpn_outs, dense_map)
 
-        # FPN decode
-        fpn_outs = self.fpn([fused_1, fused_2, fused_3])
-        # fpn_outs[0] is highest resolution (stage 1), fpn_outs[2] is lowest
+        elif mode == 'early_concat':
+            x = torch.cat([input_a, input_b], dim=1)  # [B, 6, H, W]
+            feats = self.backbone(x)
+            fpn_outs = self.fpn([feats[1], feats[2], feats[3]])
+            dense_map = self.dense_head(fpn_outs[0])
+            global_feat = self._fpn_pool(fpn_outs, dense_map)
 
-        # Dense error map from highest-res FPN output
-        dense_map = self.dense_head(fpn_outs[0])  # [B, 1, H/8, W/8]
+        elif mode == 'feat_diff':
+            feats_a = self._extract_features(input_a)
+            feats_b = self._extract_features(input_b)
+            diff_1 = torch.abs(feats_a[1] - feats_b[1])
+            diff_2 = torch.abs(feats_a[2] - feats_b[2])
+            diff_3 = torch.abs(feats_a[3] - feats_b[3])
+            fpn_outs = self.fpn([diff_1, diff_2, diff_3])
+            dense_map = self.dense_head(fpn_outs[0])
+            global_feat = self._fpn_pool(fpn_outs, dense_map)
 
-        # Global pooling
-        if self.use_error_aware_pool:
-            g1 = self.eap_p1(fpn_outs[0], dense_map)  # [B, 128]
-            g3 = self.eap_p3(fpn_outs[2], dense_map)  # [B, 128]
-        else:
-            g1 = self.gem_pool(fpn_outs[0]).flatten(1)   # [B, 128]
-            g3 = self.gem_pool(fpn_outs[2]).flatten(1)   # [B, 128]
-        global_feat = torch.cat([g1, g3], dim=1)         # [B, 256]
+        elif mode == 'feat_concat':
+            feats_a = self._extract_features(input_a)
+            feats_b = self._extract_features(input_b)
+            cat_1 = self.feat_proj_1(torch.cat([feats_a[1], feats_b[1]], dim=1))
+            cat_2 = self.feat_proj_2(torch.cat([feats_a[2], feats_b[2]], dim=1))
+            cat_3 = self.feat_proj_3(torch.cat([feats_a[3], feats_b[3]], dim=1))
+            fpn_outs = self.fpn([cat_1, cat_2, cat_3])
+            dense_map = self.dense_head(fpn_outs[0])
+            global_feat = self._fpn_pool(fpn_outs, dense_map)
 
-        # Difference branch
+        elif mode == 'siamese_pool':
+            feats_a = self._extract_features(input_a)
+            feats_b = self._extract_features(input_b)
+            gap = nn.AdaptiveAvgPool2d(1)
+            g_a = gap(feats_a[3]).flatten(1)  # [B, 768]
+            g_b = gap(feats_b[3]).flatten(1)
+            cat_feat = torch.cat([g_a, g_b, torch.abs(g_a - g_b), g_a * g_b], dim=1)
+            global_feat = self.siamese_mlp(cat_feat)  # [B, 256]
+
+        elif mode == 'single':
+            feats_a = self._extract_features(input_a)
+            fpn_outs = self.fpn([feats_a[1], feats_a[2], feats_a[3]])
+            dense_map = self.dense_head(fpn_outs[0])
+            global_feat = self._fpn_pool(fpn_outs, dense_map)
+
+        # Optional auxiliary branches
         if self.use_diff_branch:
             diff_img = torch.abs(input_a - input_b)
-            diff_feat = self.diff_encoder(diff_img)       # [B, 64]
+            diff_feat = self.diff_encoder(diff_img)
             global_feat = torch.cat([global_feat, diff_feat], dim=1)
 
         if self.use_nr_quality_features:
@@ -497,15 +584,14 @@ class DLESModel(nn.Module):
             quality_feat = self.nr_quality_proj(quality_stats)
             global_feat = torch.cat([global_feat, quality_feat], dim=1)
 
-        # Global heads
         log_mse, confidence, ranking = self.global_head(global_feat)
 
         return {
-            'dense_map': dense_map,      # [B, 1, H/8, W/8]
-            'log_mse': log_mse,           # [B]
-            'confidence': confidence,     # [B]
-            'ranking': ranking,           # [B]
-            'features': fpn_outs,         # for feature distillation
+            'dense_map': dense_map,
+            'log_mse': log_mse,
+            'confidence': confidence,
+            'ranking': ranking,
+            'features': fpn_outs,
         }
 
     def predict_psnr(self, input_a, input_b):

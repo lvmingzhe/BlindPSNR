@@ -177,7 +177,7 @@ def compute_bright_low_heuristic(manifest_path, low_bright_threshold=0.20):
         enh = np.array(Image.open(s['enhanced_path'])).astype(np.float32) / 255.0
         low = np.array(Image.open(s['low_path'])).astype(np.float32) / 255.0
         mse = np.mean((enh - low) ** 2)
-        heuristic[i] = float(-10.0 * np.log10(mse + 1e-10))
+        heuristic[i] = float(-10.0 * np.log10(mse + 1e-6))
 
     n_bright = len(set(s['image'] for i, s in enumerate(data) if i in heuristic))
     return heuristic, low_brightness, n_bright
@@ -200,6 +200,9 @@ def main():
     parser.add_argument('--use_nr_quality_features', action='store_true')
     parser.add_argument('--use_error_aware_pool', action='store_true')
     parser.add_argument('--use_diff_branch', action='store_true')
+    parser.add_argument('--fusion_mode', type=str, default='cross_attn',
+                        choices=['cross_attn', 'early_concat', 'feat_diff',
+                                 'feat_concat', 'siamese_pool', 'single'])
     parser.add_argument('--use_input_norm', action='store_true',
                         help='Model uses learnable InstanceNorm2d before backbone.')
     parser.add_argument('--bright_low_hybrid', action='store_true',
@@ -225,6 +228,7 @@ def main():
             use_error_aware_pool=args.use_error_aware_pool,
             use_diff_branch=args.use_diff_branch,
             use_input_norm=getattr(args, 'use_input_norm', False),
+            fusion_mode=getattr(args, 'fusion_mode', 'cross_attn'),
         ).to(device)
         model.load_state_dict(torch.load(args.model_ckpt, map_location=device))
         model.eval()
