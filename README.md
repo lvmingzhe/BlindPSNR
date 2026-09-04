@@ -87,15 +87,17 @@ The `data/splits/` directory contains the exact train/val/test manifests used in
 
 Each manifest entry contains image paths and precomputed log-MSE/PSNR targets. **You must update the paths** in the manifest to match your local directory structure (the paths reference the original dataset locations).
 
-## Pretrained Model
+## Pretrained Models
 
-Download the pretrained checkpoint from [Releases](https://github.com/lvmingzhe/BlindPSNR/releases) and place it in `checkpoints/`:
+Download pretrained checkpoints from [Releases](https://github.com/lvmingzhe/BlindPSNR/releases) and place in `checkpoints/`:
 
-```
-checkpoints/best_student.pth
-```
+| File | Seed | Held-out Top-1 | Notes |
+|------|------|----------------|-------|
+| `best_student.pth` | 42 | 89.5% | Paper model (default) |
+| `best_student_seed123.pth` | 123 | 82.5% | Multi-seed replicate |
+| `best_student_seed456.pth` | 456 | 89.5% | Multi-seed replicate |
 
-This checkpoint is the paper model (seed 42, 30 epochs). Its complete training configuration is snapshotted in `configs/paper_full_seed42.json`.
+The paper reports results from seed 42; the three-seed mean is 87.1% ± 3.3%. The paper model's training configuration is snapshotted in `configs/paper_full_seed42.json`.
 
 ## Quick Start
 
