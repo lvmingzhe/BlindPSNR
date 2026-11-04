@@ -146,7 +146,14 @@ Supported fusion modes: `cross_attn` (default, paper model), `early_concat`, `fe
 python scripts/eval_baselines.py \
     --manifest data/splits/test_heldout.json \
     --output_dir results/baselines
+
+# re-analyze saved scores without recomputing them
+python scripts/eval_baselines.py \
+    --scores results/baselines/baseline_scores.json \
+    --output_dir results/baselines
 ```
+
+The score direction of each metric follows pyiqa's `lower_better` attribute (NIQE, BRISQUE and PIQE: lower is better); scores are oriented so that higher is better before computing PLCC/SRCC and selecting candidates. `baseline_scores.json` keeps the raw pyiqa scores.
 
 ## Data Format
 
