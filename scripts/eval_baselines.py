@@ -30,6 +30,8 @@ from scipy import stats
 
 import pyiqa
 
+# The 7 pyiqa NR-IQA baselines (Supplementary Table S-II also evaluates three
+# 2025-2026 methods using their official releases: A-FINE, MA-CLIP, and FGResQ).
 PAPER_METRICS = ['niqe', 'brisque', 'piqe', 'musiq', 'maniqa', 'hyperiqa', 'topiq_nr']
 
 

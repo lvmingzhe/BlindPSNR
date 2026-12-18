@@ -1,0 +1,169 @@
+{
+  "n_pools": 18,
+  "n_images": 674,
+  "n_candidates": 147202,
+  "pools": [
+    {
+      "name": "RealX3D_MilkCookie",
+      "dataset": "RealX3D",
+      "relation": "scene-unseen",
+      "n_images": 27,
+      "n_candidates": 6291,
+      "manifest": "eval_pools/RealX3D_MilkCookie.json.gz",
+      "stats": "eval_stats/RealX3D_MilkCookie.npz"
+    },
+    {
+      "name": "RealX3D_Ujikintoki",
+      "dataset": "RealX3D",
+      "relation": "scene-unseen",
+      "n_images": 30,
+      "n_candidates": 6990,
+      "manifest": "eval_pools/RealX3D_Ujikintoki.json.gz",
+      "stats": "eval_stats/RealX3D_Ujikintoki.npz"
+    },
+    {
+      "name": "RealX3D_BlueHawaii",
+      "dataset": "RealX3D",
+      "relation": "scene-unseen",
+      "n_images": 30,
+      "n_candidates": 7050,
+      "manifest": "eval_pools/RealX3D_BlueHawaii.json.gz",
+      "stats": "eval_stats/RealX3D_BlueHawaii.npz"
+    },
+    {
+      "name": "RealX3D_GearWorks",
+      "dataset": "RealX3D",
+      "relation": "scene-unseen",
+      "n_images": 27,
+      "n_candidates": 6291,
+      "manifest": "eval_pools/RealX3D_GearWorks.json.gz",
+      "stats": "eval_stats/RealX3D_GearWorks.npz"
+    },
+    {
+      "name": "LOM_buu",
+      "dataset": "LOM",
+      "relation": "scene-unseen",
+      "n_images": 25,
+      "n_candidates": 5825,
+      "manifest": "eval_pools/LOM_buu.json.gz",
+      "stats": "eval_stats/LOM_buu.npz"
+    },
+    {
+      "name": "LOLv2_syn_test",
+      "dataset": "LOL-v2-synthetic",
+      "relation": "split-unseen",
+      "n_images": 100,
+      "n_candidates": 23300,
+      "manifest": "eval_pools/LOLv2_syn_test.json.gz",
+      "stats": "eval_stats/LOLv2_syn_test.npz"
+    },
+    {
+      "name": "LLNeRF_still2",
+      "dataset": "LLNeRF",
+      "relation": "dataset-unseen",
+      "n_images": 21,
+      "n_candidates": 4893,
+      "manifest": "eval_pools/LLNeRF_still2.json.gz",
+      "stats": "eval_stats/LLNeRF_still2.npz"
+    },
+    {
+      "name": "LLNeRF_still3",
+      "dataset": "LLNeRF",
+      "relation": "dataset-unseen",
+      "n_images": 22,
+      "n_candidates": 5126,
+      "manifest": "eval_pools/LLNeRF_still3.json.gz",
+      "stats": "eval_stats/LLNeRF_still3.npz"
+    },
+    {
+      "name": "LLNeRF_still4",
+      "dataset": "LLNeRF",
+      "relation": "dataset-unseen",
+      "n_images": 22,
+      "n_candidates": 5126,
+      "manifest": "eval_pools/LLNeRF_still4.json.gz",
+      "stats": "eval_stats/LLNeRF_still4.npz"
+    },
+    {
+      "name": "LLRS_chair",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 37,
+      "n_candidates": 8621,
+      "manifest": "eval_pools/LLRS_chair.json.gz",
+      "stats": "eval_stats/LLRS_chair.npz"
+    },
+    {
+      "name": "LLRS_path",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 25,
+      "n_candidates": 5825,
+      "manifest": "eval_pools/LLRS_path.json.gz",
+      "stats": "eval_stats/LLRS_path.npz"
+    },
+    {
+      "name": "LLRS_pole",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 30,
+      "n_candidates": 6990,
+      "manifest": "eval_pools/LLRS_pole.json.gz",
+      "stats": "eval_stats/LLRS_pole.npz"
+    },
+    {
+      "name": "LLRS_stone",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 31,
+      "n_candidates": 7223,
+      "manifest": "eval_pools/LLRS_stone.json.gz",
+      "stats": "eval_stats/LLRS_stone.npz"
+    },
+    {
+      "name": "LLRS_apartment",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 44,
+      "n_candidates": 10252,
+      "manifest": "eval_pools/LLRS_apartment.json.gz",
+      "stats": "eval_stats/LLRS_apartment.npz"
+    },
+    {
+      "name": "LLRS_building",
+      "dataset": "LLRS",
+      "relation": "dataset-unseen",
+      "n_images": 33,
+      "n_candidates": 7689,
+      "manifest": "eval_pools/LLRS_building.json.gz",
+      "stats": "eval_stats/LLRS_building.npz"
+    },
+    {
+      "name": "LSRW_test",
+      "dataset": "LSRW",
+      "relation": "dataset-unseen",
+      "n_images": 50,
+      "n_candidates": 1750,
+      "manifest": "eval_pools/LSRW_test.json.gz",
+      "stats": "eval_stats/LSRW_test.npz"
+    },
+    {
+      "name": "LSRW_Huawei",
+      "dataset": "LSRW",
+      "relation": "dataset-unseen",
+      "n_images": 60,
+      "n_candidates": 13980,
+      "manifest": "eval_pools/LSRW_Huawei.json.gz",
+      "stats": "eval_stats/LSRW_Huawei.npz"
+    },
+    {
+      "name": "LSRW_Nikon",
+      "dataset": "LSRW",
+      "relation": "dataset-unseen",
+      "n_images": 60,
+      "n_candidates": 13980,
+      "manifest": "eval_pools/LSRW_Nikon.json.gz",
+      "stats": "eval_stats/LSRW_Nikon.npz"
+    }
+  ]
+}

@@ -595,8 +595,72 @@ class DLESModel(nn.Module):
         }
 
     def predict_psnr(self, input_a, input_b):
-        """Convenience method for inference."""
+        """Convenience method for inference (unconditioned v1.0)."""
         out = self.forward(input_a, input_b)
         psnr = -4.34294 * out['log_mse']
         sigma = 4.34294 * torch.exp(0.5 * out['confidence'])
         return psnr, sigma, out['ranking']
+
+
+class InputNorm(nn.Module):
+    """Parameter-free per-channel mean recentering of the enhanced candidate E.
+
+    Implements the pre-backbone normalization of the revised BlindPSNR model
+    (Sec. II-B): E <- E - mu_E + m0 (m0 = 0.45), leaving the low-light input L
+    unchanged. Wrapping DLESModel preserves exact checkpoint compatibility.
+    """
+
+    def __init__(self, base, mode='offset', m0=0.45, s0=0.2):
+        super().__init__()
+        if mode not in ('offset', 'affine'):
+            raise ValueError(f'Unsupported InputNorm mode: {mode}')
+        self.base = base
+        self.mode = mode
+        self.m0 = m0
+        self.s0 = s0
+
+    def normalize(self, enhanced):
+        x = enhanced.float()
+        x = x - x.mean(dim=(2, 3), keepdim=True)
+        if self.mode == 'affine':
+            x = x / (x.std(dim=(2, 3), keepdim=True) + 1e-4) * self.s0
+        return (x + self.m0).to(enhanced.dtype)
+
+    def forward(self, enhanced, low):
+        return self.base(self.normalize(enhanced), low)
+
+    def predict_content_error(self, enhanced, low):
+        """Predict log content error s_S, content MSE R_hat = exp(s_S), and sigma (dB)."""
+        out = self.forward(enhanced, low)
+        log_r = out['log_mse']
+        r_hat = torch.exp(log_r)
+        sigma_db = (10.0 / float(torch.log(torch.tensor(10.0)))) * torch.exp(0.5 * out['confidence'])
+        return log_r, r_hat, sigma_db
+
+
+class InputNormNoLow(InputNorm):
+    """Ablation without L: the recentered enhanced candidate replaces L."""
+
+    def forward(self, enhanced, low):
+        x = self.normalize(enhanced)
+        return self.base(x, x)
+
+
+def build_blindpsnr(pretrained=False, fusion_mode='cross_attn',
+                    brightness_conditioned=True, no_lowlight_input=False,
+                    input_norm_mode='offset', m0=0.45):
+    """Build the revised brightness-conditioned BlindPSNR (v2.0) or unconditioned v1.0 model."""
+    base = DLESModel(
+        is_teacher=False,
+        pretrained=pretrained,
+        use_nr_quality_features=False,
+        use_error_aware_pool=False,
+        use_diff_branch=False,
+        use_input_norm=False,
+        fusion_mode=fusion_mode,
+    )
+    if not brightness_conditioned:
+        return base
+    wrapper = InputNormNoLow if no_lowlight_input else InputNorm
+    return wrapper(base, mode=input_norm_mode, m0=m0)
+

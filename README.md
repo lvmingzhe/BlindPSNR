@@ -1,31 +1,47 @@
 # BlindPSNR
 
-Official implementation of **"BlindPSNR: A No-Reference Fidelity Predictor for Low-Light Image Enhancement"** (IEEE Signal Processing Letters, 2026).
+Official implementation of **"BlindPSNR: A Brightness-Conditioned No-Reference Fidelity Predictor for Low-Light Image Enhancement"** (*IEEE Signal Processing Letters*, 2026).
 
 ## Overview
 
-Low-light image enhancement methods expose tunable parameters whose optimal settings vary per scene. BlindPSNR is a paired-input fidelity predictor that takes both the low-light image and the enhanced candidate to predict PSNR without ground-truth references, enabling automatic candidate selection at deployment time.
+Low-light image enhancement (LLIE) methods expose tunable parameters whose optimal settings vary per scene, yet ground-truth normal-exposure references are unavailable at deployment time. Because MSE between an enhanced candidate $\mathbf{E}$ and its normal-exposure reference $\mathbf{G}$ decomposes exactly into a brightness term $B = \frac{1}{3}\|\boldsymbol{\mu}_E - \boldsymbol{\mu}_G\|^2$ and a mean-aligned content term $R = \text{MSE}(\mathbf{E} - \boldsymbol{\mu}_E, \mathbf{G} - \boldsymbol{\mu}_G)$, where $\boldsymbol{\mu}_G$ is unobservable from $(\mathbf{L}, \mathbf{E})$ across varying-exposure scenes, **BlindPSNR** decouples the two terms:
 
-**Key results on the held-out test set** (57 candidate groups, 13,281 candidates):
+$$\hat{p}(\mathbf{t}) = -10\log_{10}\big(B(\boldsymbol{\mu}_E, \mathbf{t}) + \hat{R}(\mathbf{L}, \mathbf{E})\big)$$
 
-| Method | Input | SRCC | Top-1 | Top-5 | Regret (dB) |
-|--------|-------|------|-------|-------|-------------|
-| MUSIQ (best NR-IQA) | E only | 0.44 | 0% | 0% | 5.9 |
-| Scalar regression | E only | 0.923 | 54.4% | 71.9% | 1.62 |
-| Early concatenation | (L, E) | 0.964 | 94.7% | 100% | 0.05 |
-| **BlindPSNR (ours)** | **(L, E)** | **0.960** | **89.5%** | **100%** | **0.026** |
+- **$B(\boldsymbol{\mu}_E, \mathbf{t})$** is computed analytically against a user- or pipeline-supplied target brightness $\mathbf{t}$ (no learning required).
+- **$\hat{R}(\mathbf{L}, \mathbf{E}) = \exp(s_\mathcal{S})$** is predicted by a no-reference neural network $\mathcal{S}$ using the low-light image $\mathbf{L}$ as structural context.
 
-## Architecture
+### Main Results Across 6 Datasets / 18 Disjoint Test Pools
+
+Evaluated over **18 disjoint LLIE test pools** (6 datasets, 674 images, 147,202 candidates; 3 training seeds: `42, 123, 456`, evaluated at the last epoch):
+
+| Target Mode | Method | Selection Regret (dB ↓) | Top-1@0.1 dB (% ↑) | PSNR MAE (dB ↓) | Mean Bias (dB) | PLCC (↑) |
+|-------------|--------|-------------------------|--------------------|-----------------|----------------|----------|
+| No target | Unconditioned (`ours w/o B(t)`) | 3.36 | 19.5 | 2.79 | -0.20 | 0.68 |
+| Coarse (±16/255) | Brightness-only (`ours w/o R_hat`) | 1.90 | 20.1 | 3.58 | — | — |
+| Coarse (±16/255) | **BlindPSNR (ours)** | **1.00** | **32.7** | **1.28** | — | — |
+| Medium (±8/255) | Brightness-only (`ours w/o R_hat`) | 1.28 | 31.0 | 3.36 | — | — |
+| Medium (±8/255) | **BlindPSNR (ours)** | **0.56** | **42.2** | **0.98** | — | — |
+| Exact (`t = mu_G`) | Brightness-only (`ours w/o R_hat`) | 0.77 | 52.6 | 2.63 | — | — |
+| Exact (`t = mu_G`) | **BlindPSNR (ours)** | **0.29** | **59.0** | **0.75** | **+0.23** | **0.971** |
+| Deployment (`t = 0.5`, no GT) | Brightness-only / Unconditioned / **BlindPSNR** | 1.91 / 2.03 / **0.33** | — | — | — | — |
+
+On four completely unseen enhancement methods (Zero-DCE, Zero-DCE++, ChebyLighter, DarkIR), BlindPSNR achieves **0.73 dB** exact-target MAE across the 18 pools (comparable to **0.75 dB** on seen methods).
+
+## Architecture & Training Objective
 
 <p align="center">
   <img src="images/framework.png" width="95%">
 </p>
-<p align="center"><b>Overview of BlindPSNR.</b> <i>Top</i> (blue, dashed, training only): an analytic full-reference module computes the global log-MSE target <i>s</i> from enhanced / ground-truth pairs. <i>Bottom</i> (green, solid, deployed): the no-reference scoring network processes the enhanced candidate <i>E</i> and the low-light input <i>L</i> through a shared ConvNeXt backbone, windowed cross-attention and an FPN decoder; the predicted PSNR is derived from the global score head. The two parts are linked during training by <i>L</i><sub>reg</sub> + <i>L</i><sub>gdist</sub>; at inference only the bottom network is needed.</p>
+<p align="center"><b>Overview of BlindPSNR (v2.0).</b> <i>Top</i> (training): analytic mean-aligned log-MSE target <i>s</i> = ln max(<i>R</i>, 10<sup>-6</sup>) supervises the no-reference network via <i>L</i><sub>reg</sub> + 0.5 <i>L</i><sub>gdist</sub> + 0.25 <i>L</i><sub>rank</sub>. <i>Bottom</i> (deployed): a shared ConvNeXt-Tiny backbone processes recentered <i>E</i> and unchanged <i>L</i> in two 3-channel forward passes, followed by windowed cross-attention, FPN, and GAP to predict <i>s</i><sub>S</sub>, combined analytically with <i>B</i>(&mu;<sub>E</sub>, <i>t</i>).</p>
 
-- **Analytic teacher** (training only): the global log-MSE fidelity target is computed analytically from paired (enhanced, ground-truth) data; no learnable teacher network
-- **NR student** (deployed): shared ConvNeXt-Tiny backbone over the enhanced candidate and the low-light input, windowed cross-attention fusion, FPN decoder, and a global score head from which the predicted PSNR is derived
-- **Training objective**: two terms, `L = L_reg + 0.5 * L_gdist` (heteroscedastic PSNR regression plus global-distribution supervision)
-- **Fusion alternatives**: the codebase also supports `early_concat`, `feat_diff`, `feat_concat`, and `siamese_pool` fusion modes via `--fusion_mode` for ablation studies
+- **Pre-backbone normalization**: the enhanced candidate is channel-mean recentered before the backbone ($\mathbf{E} \leftarrow \mathbf{E} - \boldsymbol{\mu}_E + 0.45$), leaving $\mathbf{L}$ unchanged.
+- **Two 3-channel forward passes**: a shared ConvNeXt-Tiny backbone extracts multi-scale features at strides 8/16/32 (no 6-channel input concatenation), fused by windowed cross-attention (windows 8/4/2, 64×64-pixel regions), an FPN decoder (128 channels), and global average pooling on finest and coarsest maps (256-d, 34.9 M parameters).
+- **Analytic targets & 3-term loss** (`configs/blindpsnr_r1.json`, `recompute_train_targets=false`, 8-pixel border excluded, $\epsilon = 10^{-6}$):
+  - $\mathcal{L}_{\text{reg}}$ (weight `1.0`): heteroscedastic regression against the precomputed full-image log content error $\bar{s} = \ln\max(R, \epsilon)$.
+  - $\mathcal{L}_{\text{gdist}}$ (weight `0.5`): smooth-$\ell_1$ generalized distillation against the crop-level target $s_c$ recomputed on the $384\times 384$ training crop (with crop channel means removed).
+  - $\mathcal{L}_{\text{rank}}$ (weight `0.25`): pairwise logistic ordering + smooth-$\ell_1$ gap regression ($\beta = 0.25$) on content PSNR $q = -(10/\ln 10)\bar{s}$.
+- **No validation early stopping**: trained with AdamW (`lr=3e-4`, `weight_decay=0.05`, 3-epoch warmup + cosine decay, 30 epochs) and evaluated at the last epoch across 3 seeds (`42, 123, 456`).
 
 ## Installation
 
@@ -33,188 +49,143 @@ Low-light image enhancement methods expose tunable parameters whose optimal sett
 pip install -r requirements.txt
 ```
 
-## Data Preparation
+## Pretrained Models
 
-Source images must be obtained from their original authors:
-
-| Dataset | Source | Layout |
-|---------|--------|--------|
-| [RealX3D](https://arxiv.org/abs/2512.23437) | Liu et al. | `{scene}/train/` (low), `{scene}/val/` (GT) |
-| [LOL-v1/v2](https://daooshee.github.io/BMVC2018website/) | Wei et al. / Yang et al. | `low/`, `high/` |
-| [LSRW](https://github.com/JianghaiSCU/R2RNet) | Hai et al. | `low/`, `high/` |
-| [mip-NeRF-360](https://jonbarron.info/mipnerf360/) | Barron et al. | Multi-view renders |
-
-### Generate Enhancement Candidates
-
-Classical methods (CLAHE, MSR, Gamma+Denoise):
-
-```bash
-python scripts/generate_classical_methods.py \
-    --data_root /path/to/RealX3D/lowlight \
-    --scenes Chocolate Cupcake GearWorks Laboratory MilkCookie Popcorn Sculpture Ujikintoki \
-    --low_subdir train --gt_subdir val \
-    --output_dir data/generated/realx3d \
-    --output data/splits/manifest_classical_realx3d.json \
-    --methods clahe msr gamma_denoise
-```
-
-CIDNet variants (requires [HVI-CIDNet](https://github.com/Fediory/HVI-CIDNet) weights):
-
-```bash
-python scripts/generate_cidnet.py \
-    --data_root /path/to/RealX3D/lowlight \
-    --scenes Chocolate Cupcake GearWorks Laboratory MilkCookie Popcorn Sculpture Ujikintoki \
-    --cidnet_root baselines/HVI-CIDNet \
-    --output_dir data/generated/realx3d \
-    --output data/splits/manifest_cidnet_realx3d.json
-```
-
-### Pre-computed Splits
-
-The `data/splits/` directory contains the exact train/val/test manifests used in the paper:
-
-| File | Description | Entries |
-|------|-------------|---------|
-| `train.json` | Training set (4 data families, 5 enhancement methods) | 145,788 |
-| `val.json` | Validation set (stratified 5% sample) | 2,799 |
-| `test_heldout.json` | Held-out test (RealX3D, 57 groups) | 13,281 |
-| `test_bluehawaii.json` | Blue Hawaii cross-domain test | ~3,400 |
-| `lol_test.json` | LOL-v1 test | ~500 |
-| `lolv2_real_test.json` | LOL-v2 Real test (split-unseen) | ~3,400 |
-| `lolv2_syn_test.json` | LOL-v2 Synthetic test | ~3,500 |
-| `test_lsrw.json` | LSRW (domain-unseen) | ~1,750 |
-| `test_mip360.json` | mip-NeRF-360 (scene-unseen) | ~1,440 |
-
-Each manifest entry contains image paths and precomputed log-MSE/PSNR targets. **You must update the paths** in the manifest to match your local directory structure (the paths reference the original dataset locations).
-
-## Pretrained Model
-
-Download the pretrained checkpoint from [Releases](https://github.com/lvmingzhe/BlindPSNR/releases) and place it in `checkpoints/`:
+Download the revised **v2.0** 3-seed checkpoints from [Releases (`v2.0`)](https://github.com/lvmingzhe/BlindPSNR/releases/tag/v2.0) and place them in `checkpoints/`:
 
 ```
-checkpoints/best_student.pth
+checkpoints/blindpsnr_r1_seed42.pth
+checkpoints/blindpsnr_r1_seed123.pth
+checkpoints/blindpsnr_r1_seed456.pth
 ```
 
-This checkpoint is the paper model (seed 42, 30 epochs). Its complete training configuration is snapshotted in `configs/paper_full_seed42.json`.
+The initial-submission unconditioned checkpoints (`v1.0`) remain archived under [Releases (`v1.0`)](https://github.com/lvmingzhe/BlindPSNR/releases/tag/v1.0).
 
 ## Quick Start
 
-### Predict PSNR for Enhancement Candidates
+### 1. Predict Fidelity for Enhancement Candidates (Deployment)
+
+`scripts/predict.py` automatically detects v2.0 brightness-conditioned and v1.0 unconditioned checkpoints:
 
 ```bash
+# Scalar deployment default target (t = 0.5, no reference image needed)
 python scripts/predict.py \
     --low_image path/to/low_light.jpg \
-    --candidates path/to/candidate1.jpg path/to/candidate2.jpg path/to/candidate3.jpg \
-    --model_ckpt checkpoints/best_student.pth
+    --candidates path/to/cand1.jpg path/to/cand2.jpg path/to/cand3.jpg \
+    --model_ckpt checkpoints/blindpsnr_r1_seed42.pth \
+    --target 0.5
+
+# Optional RGB target brightness
+python scripts/predict.py \
+    --low_image path/to/low_light.jpg \
+    --candidates path/to/cand1.jpg path/to/cand2.jpg \
+    --model_ckpt checkpoints/blindpsnr_r1_seed42.pth \
+    --target 0.45 0.44 0.42
 ```
 
-### Evaluate on a Test Set
+### 2. Evaluate on One or All 18 Benchmark Pools
 
 ```bash
-python scripts/evaluate.py \
-    --manifest data/splits/test_heldout.json \
-    --model_ckpt checkpoints/best_student.pth \
-    --output_dir results/eval
+# Single pool (coarse, medium, exact, and deployment t=0.5)
+python scripts/evaluate_conditional.py \
+    --manifest data/splits_r1/eval_pools/RealX3D_MilkCookie.json.gz \
+    --stats data/splits_r1/eval_stats/RealX3D_MilkCookie.npz \
+    --dataset_root /path/to/datasets \
+    --model_ckpt checkpoints/blindpsnr_r1_seed42.pth \
+    --output_dir results/eval_milkcookie
+
+# Full 18-pool benchmark (6 datasets, 674 images, 147,202 candidates)
+python scripts/evaluate_conditional.py \
+    --pools_index data/splits_r1/pools_index.json \
+    --dataset_root /path/to/datasets \
+    --model_ckpt checkpoints/blindpsnr_r1_seed42.pth \
+    --output_dir results/eval_18pools_s42
 ```
 
-### Train from Scratch
+### 3. Train from Scratch (v2.0 Recipe)
 
 ```bash
-python scripts/train_student.py \
-    --train_manifest data/splits/train.json \
-    --val_manifest data/splits/val.json \
-    --output_dir checkpoints/student \
-    --epochs 30
+python scripts/train_conditional.py \
+    --config configs/blindpsnr_r1.json \
+    --dataset_root /path/to/datasets \
+    --seed 42 \
+    --output_dir checkpoints/blindpsnr_r1_s42
 ```
 
-### Train with Alternative Fusion Mode
-
-```bash
-python scripts/train_student.py \
-    --train_manifest data/splits/train.json \
-    --val_manifest data/splits/val.json \
-    --output_dir checkpoints/early_concat \
-    --fusion_mode early_concat \
-    --epochs 30
-```
-
-Supported fusion modes: `cross_attn` (default, paper model), `early_concat`, `feat_diff`, `feat_concat`, `siamese_pool`, `single`.
-
-### Evaluate NR-IQA Baselines
+### 4. Evaluate NR-IQA Baselines
 
 ```bash
 python scripts/eval_baselines.py \
     --manifest data/splits/test_heldout.json \
     --output_dir results/baselines
 
-# re-analyze saved scores without recomputing them
+# Re-analyze saved scores without recomputing them
 python scripts/eval_baselines.py \
     --scores results/baselines/baseline_scores.json \
     --output_dir results/baselines
 ```
 
-The score direction of each metric follows pyiqa's `lower_better` attribute (NIQE, BRISQUE and PIQE: lower is better); scores are oriented so that higher is better before computing PLCC/SRCC and selecting candidates. `baseline_scores.json` keeps the raw pyiqa scores.
+Score directions follow `pyiqa`'s `lower_better` attribute (NIQE, BRISQUE, PIQE: lower is better) and are oriented so that higher = better before correlation and selection. Supplementary Table S-II additionally reports three 2025–2026 NR-IQA methods (A-FINE, MA-CLIP, FGResQ) using their official implementations.
 
-## Data Format
+## Datasets, Splits & Precomputed Targets
 
-The data manifest is a JSON list where each entry describes a triplet:
+Source images must be obtained from their original authors:
 
-```json
-[
-    {
-        "scene": "Chocolate",
-        "image": "1.JPG",
-        "low_path": "path/to/low_light/1.JPG",
-        "gt_path": "path/to/ground_truth/1.JPG",
-        "enhanced_path": "path/to/enhanced/1.JPG",
-        "method": "cidnet_gen",
-        "psnr": 20.5,
-        "log_mse": -4.72
-    }
-]
-```
+| Dataset | Source | Role in Revised Benchmark |
+|---------|--------|---------------------------|
+| [RealX3D](https://arxiv.org/abs/2512.23437) | Liu et al. | 5 training scenes (153 pairs) + 4 scene-unseen test pools (114 images) |
+| [LOM](https://github.com/cuiziteng/Aleth-NeRF) | Cui et al. | 4 training scenes (156 pairs) + 1 scene-unseen test pool (`buu`, 25 images) |
+| [LOL-v1 / LOL-v2](https://daooshee.github.io/BMVC2018website/) | Wei et al. / Yang et al. | Training splits (485 + 689 + 900 pairs) + LOL-v2-synthetic test pool (100 images) |
+| [LLNeRF](https://github.com/wanghaoy/LLNeRF) | Wang et al. | 3 dataset-unseen test pools (`still2/3/4`, 65 images) |
+| [LLRS](https://github.com/zeng-y/LLRS) | Zeng et al. | 6 dataset-unseen test pools (`chair/path/pole/stone/apartment/building`, 200 images) |
+| [LSRW](https://github.com/JianghaiSCU/R2RNet) | Hai et al. | 3 dataset-unseen test pools (`test/Huawei/Nikon`, 170 images) |
 
-- **Training** requires `low_path`, `gt_path`, `enhanced_path`, `psnr`, and `log_mse`
-- **Inference** (`predict.py`) only requires the low-light image and enhanced candidates
+### Revised Manifests & Precomputed Targets (`data/splits_r1/`)
+
+- `data/splits_r1/train_r1.json.gz` & `train_r1_stats.npz`: **2,383** training pairs / **175,550** candidates across 9 LLIE method families (zero pixel-hash overlap with any evaluation pool; non-LLIE `mip-NeRF-360` removed).
+- `data/splits_r1/eval_pools/*.json.gz` & `eval_stats/*.npz` (indexed by `pools_index.json`): all **18 evaluation pools** (**674** images, **147,202** candidates), with exact precomputed native-resolution $(\boldsymbol{\mu}_E, \boldsymbol{\mu}_G, B, R, \text{PSNR})$ targets.
+- All dataset paths use the `{DATASET_ROOT}` placeholder; pass `--dataset_root /path/to/datasets` to the training/evaluation scripts.
+
+### Candidate-Generation Scripts & Initial-Submission Splits (`data/splits/`)
+
+The candidate-generation scripts (`scripts/generate_classical_methods.py`, `scripts/generate_cidnet.py`) and the 9 original submission manifests (`data/splits/*.json`) are retained for full traceability of the initial submission (`v1.0`, `configs/paper_full_seed42.json`, `scripts/train_student.py`, `scripts/evaluate.py`).
 
 ## Project Structure
 
 ```
 BlindPSNR/
 ├── src/
-│   ├── model.py              # DLESModel with windowed cross-attention (+ fusion alternatives)
-│   ├── losses.py             # Training objective (L_reg + L_gdist)
-│   ├── dataset.py            # Dataset and scene-group sampler
-│   └── analytic_teacher.py   # Exact FR teacher (no learnable parameters)
+│   ├── brightness.py         # Exact B/R decomposition, crop_log_r, target modes (v2.0)
+│   ├── model.py              # DLESModel + InputNorm + build_blindpsnr (v2.0 & v1.0)
+│   ├── losses.py             # L_reg + L_gdist + L_rank training objective
+│   ├── dataset.py            # NRPSNRDataset, ContentErrorDataset, SceneGroupSampler
+│   └── analytic_teacher.py   # Analytic FR target helper (eps=1e-6, 8-px border)
 ├── scripts/
-│   ├── predict.py            # Inference on individual images
-│   ├── evaluate.py           # Evaluation with PLCC/SRCC/Top-k/Regret
-│   ├── train_student.py      # Training script (supports multiple fusion modes)
-│   ├── eval_baselines.py     # NR-IQA baseline evaluation
-│   ├── generate_classical_methods.py  # CLAHE / MSR / Gamma+Denoise generation
-│   └── generate_cidnet.py    # CIDNet parameter-sweep generation
-├── data/
-│   └── splits/               # Train/val/test manifests (JSON)
+│   ├── predict.py            # Candidate selection (auto-detects v2.0 / v1.0 checkpoints)
+│   ├── train_conditional.py  # v2.0 brightness-conditioned 30-epoch trainer
+│   ├── evaluate_conditional.py # v2.0 single-pool & 18-pool evaluator (Table II)
+│   ├── eval_baselines.py     # pyiqa NR-IQA baseline evaluation
+│   ├── generate_classical_methods.py # CLAHE / MSR / Gamma+Denoise candidate generator
+│   ├── generate_cidnet.py    # HVI-CIDNet parameter-sweep candidate generator
+│   ├── train_student.py      # v1.0 unconditioned trainer & shared pair generators
+│   └── evaluate.py           # v1.0 unconditioned evaluator
 ├── configs/
-│   └── paper_full_seed42.json  # Exact config of the paper model
-├── checkpoints/              # Model weights
+│   ├── blindpsnr_r1.json     # Exact v2.0 revised model configuration
+│   └── paper_full_seed42.json # Archived v1.0 initial-submission configuration
+├── data/
+│   ├── splits_r1/            # v2.0 training + 18-pool manifests & precomputed targets
+│   └── splits/               # Archived v1.0 9 split manifests
+├── checkpoints/              # Pretrained weights (download from Releases)
+├── images/framework.png      # Revised framework diagram (Fig. 1)
 ├── requirements.txt
 └── LICENSE
 ```
-
-## Training Configuration Notes
-
-The paper model uses `recompute_train_targets=false` (see `configs/paper_full_seed42.json`). This means:
-- **L_reg** uses the full-image precomputed log-MSE from the manifest (stable target)
-- **L_gdist** uses crop-level log-MSE computed on the fly by the analytic teacher (fine-grained target)
-
-This multi-scale supervision design provides complementary global and local signals. See the paper's supplementary material for the ablation.
 
 ## Citation
 
 ```bibtex
 @article{lyu2026blindpsnr,
-  title   = {{BlindPSNR}: A No-Reference Fidelity Predictor for Low-Light Image Enhancement},
+  title   = {{BlindPSNR}: A Brightness-Conditioned No-Reference Fidelity Predictor for Low-Light Image Enhancement},
   author  = {Lyu, Mingzhe and Cui, Jinqiang and Zhang, Hong},
   journal = {IEEE Signal Processing Letters},
   year    = {2026}

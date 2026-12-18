@@ -12,6 +12,8 @@ from torch.utils.data import Dataset
 from PIL import Image
 from torchvision import transforms
 
+from src.brightness import EPS, load_manifest
+
 
 class NRPSNRDataset(Dataset):
     """Dataset for NR-PSNR training.
@@ -42,9 +44,15 @@ class NRPSNRDataset(Dataset):
                  pairs_per_scene=12, recompute_train_targets=False,
                  low_brightness_jitter=0.0,
                  synth_distribution_aug=0.0,
-                 synth_aug_percentile_bias=0.34):
-        with open(manifest_path, 'r') as f:
-            self.data = json.load(f)
+                 synth_aug_percentile_bias=0.34,
+                 dataset_root=None):
+        self.data = load_manifest(manifest_path)
+        if dataset_root is not None:
+            root_str = str(dataset_root).rstrip('/')
+            for item in self.data:
+                for k in ('low_path', 'gt_path', 'enhanced_path'):
+                    if k in item and '{DATASET_ROOT}' in item[k]:
+                        item[k] = item[k].replace('{DATASET_ROOT}', root_str)
 
         self.crop_size = crop_size
         self.mode = mode
@@ -481,3 +489,31 @@ class SceneGroupSampler(torch.utils.data.Sampler):
 
     def __len__(self):
         return (len(self.scene_keys) + self.scenes_per_batch - 1) // self.scenes_per_batch
+
+
+class ContentErrorDataset(NRPSNRDataset):
+    """Dataset for brightness-conditioned BlindPSNR v2.0 training.
+
+    Attaches per-row precomputed full-image log content-error targets
+    r_target = ln max(R, 1e-6) (used by L_reg) and content PSNR
+    rho = -10 log10 max(R, 1e-6) (used to form ranking pairs for L_rank).
+    """
+
+    def __init__(self, *args, stats=None, eps=EPS, **kwargs):
+        kwargs['pair_sampling'] = False
+        super().__init__(*args, **kwargs)
+        if stats is None:
+            raise ValueError('ContentErrorDataset requires precomputed stats (.npz dict with key "r")')
+        labels = np.array([d['psnr'] for d in self.data], dtype=np.float64)
+        if len(stats['label']) != len(self.data) or not np.allclose(stats['label'], labels, atol=1e-4):
+            raise ValueError('Precomputed stats rows are misaligned with the manifest')
+        r_vals = np.maximum(np.asarray(stats['r'], dtype=np.float64), eps)
+        self.r_target = np.log(r_vals).astype(np.float32)
+        self.rho = (-10.0 * np.log10(r_vals)).astype(np.float64)
+
+    def __getitem__(self, idx):
+        out = super().__getitem__(idx)
+        out['r_target'] = torch.tensor(self.r_target[idx])
+        out['rho'] = torch.tensor(self.rho[idx])
+        return out
+

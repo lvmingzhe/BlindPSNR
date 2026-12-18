@@ -1,0 +1,42 @@
+{
+  "version": "2.0",
+  "description": "BlindPSNR v2.0 brightness-conditioned content-error predictor (IEEE SPL revision)",
+  "train_manifest": "data/splits_r1/train_r1.json.gz",
+  "train_stats": "data/splits_r1/train_r1_stats.npz",
+  "eval_pools_index": "data/splits_r1/pools_index.json",
+  "brightness_conditioned": true,
+  "fusion_mode": "cross_attn",
+  "input_norm_mode": "offset",
+  "input_norm_m0": 0.45,
+  "pretrained_backbone": true,
+  "crop_size": 384,
+  "eval_size": 384,
+  "border_crop": 8,
+  "eps": 1e-06,
+  "epochs": 30,
+  "warmup_epochs": 3,
+  "lr": 0.0003,
+  "weight_decay": 0.05,
+  "grad_clip": 1.0,
+  "scenes_per_batch": 2,
+  "candidates_per_scene": 8,
+  "balance_methods": true,
+  "recompute_train_targets": false,
+  "eval_at_last_epoch": true,
+  "seeds": [42, 123, 456],
+  "loss": {
+    "reg_loss_type": "hetero",
+    "w_reg": 1.0,
+    "w_gdist": 0.5,
+    "w_rank": 0.25,
+    "rank_gap_weight": 0.25,
+    "w_dgt": 0.0,
+    "w_ddist": 0.0,
+    "w_cons": 0.0,
+    "w_align": 0.0
+  },
+  "rank_pairs": {
+    "min_gap": 0.2,
+    "cross_method_boost": 1.5
+  }
+}
