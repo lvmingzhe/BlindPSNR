@@ -133,12 +133,12 @@ Source images must be obtained from their original authors:
 
 | Dataset | Source | Role in Revised Benchmark |
 |---------|--------|---------------------------|
-| [RealX3D](https://arxiv.org/abs/2512.23437) | Liu et al. | 5 training scenes (153 pairs) + 4 scene-unseen test pools (114 images) |
-| [LOM](https://github.com/cuiziteng/Aleth-NeRF) | Cui et al. | 4 training scenes (156 pairs) + 1 scene-unseen test pool (`buu`, 25 images) |
-| [LOL-v1 / LOL-v2](https://daooshee.github.io/BMVC2018website/) | Wei et al. / Yang et al. | Training splits (485 + 689 + 900 pairs) + LOL-v2-synthetic test pool (100 images) |
-| [LLNeRF](https://github.com/wanghaoy/LLNeRF) | Wang et al. | 3 dataset-unseen test pools (`still2/3/4`, 65 images) |
-| [LLRS](https://github.com/zeng-y/LLRS) | Zeng et al. | 6 dataset-unseen test pools (`chair/path/pole/stone/apartment/building`, 200 images) |
-| [LSRW](https://github.com/JianghaiSCU/R2RNet) | Hai et al. | 3 dataset-unseen test pools (`test/Huawei/Nikon`, 170 images) |
+| [RealX3D](https://doi.org/10.1007/s11263-026-02963-4) | Liu et al. (IJCV 2026) | 5 training scenes (153 pairs) + 4 scene-unseen test pools (114 images) |
+| [LOM (Aleth-NeRF)](https://doi.org/10.1609/aaai.v38i2.27908) | Cui et al. (AAAI 2024) | 4 training scenes (156 pairs) + 1 scene-unseen test pool (`buu`, 25 images) |
+| [LOL-v1 / LOL-v2](https://daooshee.github.io/BMVC2018website/) | Wei et al. (BMVC 2018) / Yang et al. (TIP 2021) | Training splits (485 + 689 + 900 pairs) + LOL-v2-synthetic test pool (100 images) |
+| [LLNeRF](https://doi.org/10.1109/ICCV51070.2023.01161) | Wang et al. (ICCV 2023) | 3 dataset-unseen test pools (`still2/3/4`, 65 images) |
+| [LLRS (LL-Gaussian)](https://doi.org/10.1145/3746027.3755375) | Sun et al. (ACM MM 2025) | 6 dataset-unseen test pools (`chair/path/pole/stone/apartment/building`, 200 images) |
+| [LSRW (R2RNet)](https://github.com/JianghaiSCU/R2RNet) | Hai et al. (JVCIR 2023) | 3 dataset-unseen test pools (`test/Huawei/Nikon`, 170 images) |
 
 ### Revised Manifests & Precomputed Targets (`data/splits_r1/`)
 

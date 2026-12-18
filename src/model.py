@@ -368,14 +368,12 @@ class DLESModel(nn.Module):
             self.input_norm = nn.InstanceNorm2d(3, affine=True)
 
         # ConvNeXt-Tiny backbone (shared weights for both inputs)
-        backbone = timm.create_model(
-            'convnext_tiny',
-            pretrained=False,
-            features_only=True,
-        )
-
-        # Load pretrained weights from local cache if available
         if pretrained and os.path.exists(self.PRETRAINED_PATH):
+            backbone = timm.create_model(
+                'convnext_tiny',
+                pretrained=False,
+                features_only=True,
+            )
             from safetensors.torch import load_file
             sd = load_file(self.PRETRAINED_PATH)
             # Remap keys: "stages.0." -> "stages_0.", "stem." -> "stem_"
@@ -390,9 +388,12 @@ class DLESModel(nn.Module):
             loaded = len(sd) - len(unexpected)
             print(f"Loaded {loaded} pretrained ConvNeXt-Tiny keys "
                   f"(skipped {len(unexpected)} head keys)")
-        elif pretrained:
-            print("Warning: Pretrained weights not found at "
-                  f"{self.PRETRAINED_PATH}. Using random init.")
+        else:
+            backbone = timm.create_model(
+                'convnext_tiny.fb_in22k_ft_in1k',
+                pretrained=pretrained,
+                features_only=True,
+            )
 
         self.backbone = backbone
 
