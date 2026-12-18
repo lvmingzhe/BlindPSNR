@@ -1,6 +1,7 @@
-"""Dataset classes for DLES-NRPSNR training and evaluation.
+"""Dataset classes for BlindPSNR training and evaluation.
 
-Handles paired (low-light, enhanced, GT) triplets with pre-computed PSNR labels.
+Handles paired (low-light, enhanced, GT) triplets with pre-computed PSNR
+and mean-aligned content-error targets.
 """
 
 import os

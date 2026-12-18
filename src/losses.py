@@ -1,4 +1,4 @@
-"""Loss functions for DLES-NRPSNR training."""
+"""Loss functions for BlindPSNR training (L_reg, L_gdist, L_rank)."""
 
 import torch
 import torch.nn as nn

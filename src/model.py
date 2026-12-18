@@ -1,9 +1,10 @@
-"""DLES-NRPSNR: Dense Local-Error Student for No-Reference PSNR Prediction.
+"""BlindPSNR network architecture (ConvNeXt-Tiny + windowed cross-attention + FPN).
 
-Architecture:
-- Teacher: Dual-input ConvNeXt-Tiny FR model (enhanced + GT)
-- Student: Dual-input ConvNeXt-Tiny NR model (low-light + enhanced)
-Both use windowed cross-attention for feature fusion.
+Includes:
+- DLESModel: shared ConvNeXt-Tiny backbone with two 3-channel forward passes,
+  windowed cross-attention fusion (strides 8/16/32), FPN decoder, and global head.
+- InputNorm / build_blindpsnr: pre-backbone channel-mean recentering wrapper
+  for the revised brightness-conditioned BlindPSNR v2.0 predictor.
 """
 
 import os

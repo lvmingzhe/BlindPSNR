@@ -1,16 +1,12 @@
-"""Train the NR student model for DLES-NRPSNR.
+"""Train the unconditioned BlindPSNR v1.0 student model (and shared pair helpers).
 
-Student sees (low_light, enhanced) pairs and learns via:
-- GT supervision (dense + global log-MSE)
-- Teacher distillation (dense + global)
-- Same-scene pairwise ranking
-- Confidence estimation
+For the revised brightness-conditioned BlindPSNR v2.0 model, use
+``scripts/train_conditional.py`` with ``configs/blindpsnr_r1.json``.
 
-Usage:
+Usage (v1.0 archive):
     python scripts/train_student.py \
-        --train_manifest data/generated/train.json \
-        --val_manifest data/generated/val.json \
-        --teacher_ckpt checkpoints/teacher/best_teacher.pth \
+        --train_manifest data/splits/train.json \
+        --val_manifest data/splits/val.json \
         --output_dir checkpoints/student
 """
 
@@ -339,7 +335,7 @@ def main():
     parser.add_argument('--balance_domains', action='store_true',
                         help='Interleave scene groups from different manifest domains.')
     parser.add_argument('--domain_weights', type=str, default='',
-                        help='Weighted domain sampling, e.g. "lomo:25,lol:45,lsrw:25,mip360:5". '
+                        help='Weighted domain sampling, e.g. "realx3d:35,lol:45,lsrw:20". '
                              'Requires --balance_domains.')
     parser.add_argument('--rank_cross_method_boost', type=float, default=1.5)
     parser.add_argument('--rank_gap_weight', type=float, default=0.25)
@@ -373,7 +369,7 @@ def main():
                         help='FPN-level feature distillation loss weight (0=disabled).')
     parser.add_argument('--reg_loss_type', type=str, default='hetero',
                         choices=['hetero', 'smooth_l1', 'mse'],
-                        help='Global log-MSE regression loss. v16 uses smooth_l1.')
+                        help='Global log-MSE regression loss type.')
     parser.add_argument('--w_conf', type=float, default=0.0,
                         help='Confidence calibration loss weight.')
     parser.add_argument('--w_dense_global', type=float, default=0.0,
@@ -393,8 +389,8 @@ def main():
                                  'neg_median_regret', 'top1', 'top5',
                                  'srcc_top1', 'composite'])
     parser.add_argument('--val_manifest_extra', type=str, default='',
-                        help='Optional second val manifest (e.g., mip360 val) for '
-                             'multi-domain selection. When set with --selection_metric=composite, '
+                        help='Optional second val manifest for multi-domain selection. '
+                             'When set with --selection_metric=composite, '
                              'best score = composite_w_main * srcc(main) + '
                              'composite_w_extra * neg_regret(extra).')
     parser.add_argument('--composite_w_main', type=float, default=0.5,
@@ -730,7 +726,7 @@ def main():
             no_lowlight_input=args.no_lowlight_input
         )
 
-        # Validate (extra domain, e.g., mip360)
+        # Validate (optional extra domain)
         val_extra_metrics = None
         if val_extra_loader is not None:
             val_extra_metrics = validate(

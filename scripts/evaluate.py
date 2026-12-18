@@ -146,43 +146,6 @@ def compute_per_method_metrics(results):
     return method_metrics
 
 
-def compute_bright_low_heuristic(manifest_path, low_bright_threshold=0.20):
-    """For images with bright low-light references, compute a heuristic score.
-
-    When the low-light image is already bright (mean > threshold), the
-    student model's cross-attention fails because it learned the spurious
-    correlation "large |enhanced - low| = good quality".  For bright scenes,
-    the correct heuristic is the opposite: minimal change from low = best.
-
-    Returns a dict mapping sample index → heuristic PSNR-like score,
-    only for samples whose low image exceeds the brightness threshold.
-    """
-    import numpy as np
-    from PIL import Image
-
-    with open(manifest_path) as f:
-        data = json.load(f)
-
-    # Cache low brightness per image
-    low_brightness = {}
-    for s in data:
-        if s['image'] not in low_brightness:
-            low = np.array(Image.open(s['low_path'])).astype(np.float32) / 255.0
-            low_brightness[s['image']] = float(low.mean())
-
-    heuristic = {}
-    for i, s in enumerate(data):
-        if low_brightness[s['image']] <= low_bright_threshold:
-            continue
-        enh = np.array(Image.open(s['enhanced_path'])).astype(np.float32) / 255.0
-        low = np.array(Image.open(s['low_path'])).astype(np.float32) / 255.0
-        mse = np.mean((enh - low) ** 2)
-        heuristic[i] = float(-10.0 * np.log10(mse + 1e-6))
-
-    n_bright = len(set(s['image'] for i, s in enumerate(data) if i in heuristic))
-    return heuristic, low_brightness, n_bright
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--manifest', type=str, required=True)
@@ -205,10 +168,6 @@ def main():
                                  'feat_concat', 'siamese_pool', 'single'])
     parser.add_argument('--use_input_norm', action='store_true',
                         help='Model uses learnable InstanceNorm2d before backbone.')
-    parser.add_argument('--bright_low_hybrid', action='store_true',
-                        help='Use heuristic fallback for images with bright low-light refs')
-    parser.add_argument('--bright_low_threshold', type=float, default=0.20,
-                        help='Low image mean brightness threshold for hybrid mode')
     args = parser.parse_args()
 
     device = torch.device(args.device)
@@ -249,16 +208,6 @@ def main():
     results = evaluate_model(model, loader, device, is_teacher=args.is_teacher,
                              no_lowlight_input=args.no_lowlight_input)
 
-    # Hybrid mode: replace predictions for bright-low images with heuristic
-    if args.bright_low_hybrid and not args.is_teacher:
-        heuristic, low_bri, n_bright_images = compute_bright_low_heuristic(
-            args.manifest, args.bright_low_threshold)
-        if heuristic:
-            print(f"\nBright-low hybrid mode: {n_bright_images} bright images, "
-                  f"{len(heuristic)} samples replaced (threshold={args.bright_low_threshold})")
-            for idx, score in heuristic.items():
-                results['psnr_pred'][idx] = score
-
     # Compute metrics
     global_metrics = compute_global_metrics(results['psnr_pred'], results['psnr_gt'])
     selection_metrics = compute_selection_metrics(results)
@@ -269,8 +218,6 @@ def main():
         'model': 'analytic_teacher' if (args.is_teacher and args.teacher_mode == 'analytic') else args.model_ckpt,
         'manifest': args.manifest,
         'n_samples': len(results['psnr_pred']),
-        'bright_low_hybrid': args.bright_low_hybrid,
-        'bright_low_threshold': args.bright_low_threshold if args.bright_low_hybrid else None,
         'global_metrics': global_metrics,
         'selection_metrics': selection_metrics,
         'per_method_metrics': method_metrics,
